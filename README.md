@@ -27,4 +27,4 @@ aws sts get-caller-identity --profile aws-devops-lab
 
 ## License
 
-MIT, see [LICENSE](LICENSE).# aws-devops-lab
+MIT, see [LICENSE](LICENSE).
