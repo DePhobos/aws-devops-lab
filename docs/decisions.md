@@ -36,3 +36,34 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** Conventional Commits for commits and PR titles; merge commit or rebase, no squash.
 - **Why:** readable history that shows how the project was built, including fixes.
 - **Trade-off:** history is less compact than with squash.
+
+
+## 8. Remote state in S3 with native locking
+- **Decision:** Terraform state is stored in an S3 bucket with `use_lockfile = true`; no DynamoDB lock table.
+- **Why:** a shared state survives loss of the laptop and is readable by CI (stage 3); the lock prevents two runs from writing at once. Native S3 locking (Terraform 1.10+) removes one extra resource to create and pay for.
+- **Trade-off:** requires Terraform >= 1.10; older setups use DynamoDB for locking.
+
+## 9. Separate `bootstrap/` configuration for the state bucket
+- **Decision:** the state bucket is created by its own configuration in `bootstrap/`, first with local state, then migrated into the bucket itself.
+- **Why:** the bucket must exist before Terraform can store state in it. Keeping it apart from the main infrastructure means a `terraform destroy` of the lab does not touch the state.
+- **Trade-off:** a one-time manual procedure (create, then `init -migrate-state`) and one more directory to understand.
+
+## 10. State bucket hardening
+- **Decision:** versioning enabled, SSE-S3 (AES256) encryption, all four public-access blocks on, `prevent_destroy = true`.
+- **Why:** versioning allows rolling back a corrupted state; state may contain sensitive values, so it is encrypted and never public; `prevent_destroy` stops an accidental delete.
+- **Trade-off:** SSE-S3 gives less control than a KMS key, but KMS costs money and adds access complexity that a single-user lab does not need.
+
+## 11. No AWS Budgets
+- **Decision:** AWS Budgets are not used.
+- **Why:** the account is on the AWS Free plan, which does not include Budgets (they require the Paid plan and advanced features, and the upgrade is irreversible). The Free plan limits the risk itself: it closes the account when credits run out or after six months, and AWS emails Free Tier usage alerts at 85% of limits.
+- **Trade-off:** no custom threshold alerts. Mitigated by tagging resources, cost notes in the README and `terraform destroy` when the lab is idle. This deviates from the original plan and is recorded on purpose.
+
+## 12. Pinned provider versions with a committed lock file
+- **Decision:** AWS provider constrained to `~> 6.0`, and `.terraform.lock.hcl` is committed.
+- **Why:** the constraint allows minor updates, the lock file fixes the exact version and checksums so local runs and CI behave the same.
+- **Trade-off:** provider upgrades are a deliberate step (`terraform init -upgrade`), not automatic.
+
+## 13. Tags through provider `default_tags`
+- **Decision:** `Project` and `ManagedBy` tags are set once in the provider block.
+- **Why:** every resource gets tags without repeating them, which helps with cost attribution and finding leftovers.
+- **Trade-off:** resources that do not support tags (or need extra ones) still need explicit handling.
