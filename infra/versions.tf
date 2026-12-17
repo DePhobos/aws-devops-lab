@@ -10,7 +10,7 @@ terraform {
 
   backend "s3" {
     bucket       = "gleb-aws-devops-lab-tfstate"
-    key          = "bootstrap/terraform.tfstate"
+    key          = "infra/terraform.tfstate"
     region       = "us-east-2"
     encrypt      = true
     use_lockfile = true
