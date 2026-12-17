@@ -28,6 +28,16 @@ aws sts get-caller-identity --profile aws-devops-lab
 export AWS_PROFILE=aws-devops-lab
 ```
 
+## Project structure
+
+```text
+bootstrap/   # state bucket: created once, never destroyed
+infra/       # lab infrastructure: can be destroyed and recreated
+docs/        # decisions and, later, architecture and results
+```
+
+The two Terraform projects are separate on purpose: the state bucket must outlive the lab (see [decisions](docs/decisions.md)).
+
 ## Terraform state backend (bootstrap)
 
 Terraform state is stored remotely in S3 with native locking (no DynamoDB). The bucket is created once by the configuration in `bootstrap/`.
@@ -57,9 +67,31 @@ Run `terraform init` in `bootstrap/` to connect to the existing bucket.
 
 The bucket has `prevent_destroy = true`, so `terraform destroy` does not delete it. To remove it for good, empty it (including old versions) and delete it manually.
 
+## Network (infra)
+
+The lab infrastructure lives in `infra/` with its own state (`infra/terraform.tfstate` in the same bucket). It currently creates a VPC, two public subnets, an Internet Gateway, a route table and a security group with no inbound rules. All of these are free.
+
+```bash
+cd infra
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan          # expected: 10 resources added
+```
+
+Applies run from a saved plan, so exactly the reviewed changes are applied. Plan files are never committed.
+
+### Teardown
+
+```bash
+cd infra
+terraform destroy
+```
+
+This removes the lab resources. The state bucket in `bootstrap/` stays.
+
 ## Cost
 
-The state backend costs a few cents per month (one small file in S3). A full cost estimate will be added once the compute stage is done. Run `terraform destroy` when the lab is not needed.
+The state backend costs a few cents per month (one small file in S3). The network resources in `infra/` (VPC, subnets, Internet Gateway, route table, security group) are free. Paid resources start with the compute stage (EC2 Spot, public IPv4, EBS volume); a full cost estimate will be added then. Run `terraform destroy` in `infra/` when the lab is not needed.
 
 ## Contributing workflow
 
