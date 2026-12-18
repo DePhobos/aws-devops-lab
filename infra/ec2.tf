@@ -10,6 +10,9 @@ resource "aws_instance" "k3s" {
   iam_instance_profile        = aws_iam_instance_profile.k3s_node.name
   associate_public_ip_address = true
   user_data_replace_on_change = true
+  user_data = templatefile("${path.module}/user_data/k3s.sh.tftpl", {
+    k3s_version = var.k3s_version
+  })
 
   dynamic "instance_market_options" {
     for_each = var.use_spot ? [1] : []

@@ -21,3 +21,9 @@ variable "use_spot" {
   type        = bool
   default     = false
 }
+
+variable "k3s_version" {
+  description = "Pinned k3s version to install on the node"
+  type        = string
+  default     = "v1.37.4+k3s1"
+}

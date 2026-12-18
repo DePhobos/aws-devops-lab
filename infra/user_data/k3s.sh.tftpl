@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+
+# Install a pinned k3s version as a single-node server.
+# Traefik and ServiceLB are disabled: no domain, access via port-forward.
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
+  --disable traefik \
+  --disable servicelb
