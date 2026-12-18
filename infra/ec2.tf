@@ -11,12 +11,16 @@ resource "aws_instance" "k3s" {
   associate_public_ip_address = true
   user_data_replace_on_change = true
 
-  instance_market_options {
-    market_type = "spot"
+  dynamic "instance_market_options" {
+    for_each = var.use_spot ? [1] : []
 
-    spot_options {
-      spot_instance_type             = "one-time"
-      instance_interruption_behavior = "terminate"
+    content {
+      market_type = "spot"
+
+      spot_options {
+        spot_instance_type             = "one-time"
+        instance_interruption_behavior = "terminate"
+      }
     }
   }
 

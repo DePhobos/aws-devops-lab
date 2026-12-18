@@ -15,3 +15,9 @@ variable "instance_type" {
   type        = string
   default     = "m7i-flex.large"
 }
+
+variable "use_spot" {
+  description = "Run the node as a Spot instance (blocked on the AWS Free plan)"
+  type        = bool
+  default     = false
+}
