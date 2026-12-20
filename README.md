@@ -1,32 +1,34 @@
 # aws-devops-lab
 
-A small, complete DevOps project on AWS: Terraform, k3s on EC2 Spot, GitHub Actions (OIDC), ArgoCD, SOPS, Prometheus/Grafana/Loki.
+A small but complete DevOps project on AWS. It builds a single-node Kubernetes (k3s) lab with Terraform and shows the pieces a DevOps engineer works with every day: infrastructure as code, CI/CD, GitOps, secrets, observability and cost control.
 
-## Prerequisites
-
-- Terraform >= 1.10
-- AWS CLI v2 and an AWS account (the project runs on the Free plan)
-- pre-commit and gitleaks
-- Region: `us-east-2` (see [decisions](docs/decisions.md))
+Everything runs on one EC2 instance in a public subnet. There is no SSH and no open inbound port: the node is reached only through AWS Systems Manager (SSM).
 
 ## Getting started
 
+Install the tools:
+
+- terraform
+- awscli
+- kubectl
+- session-manager-plugin
+
+Clone the repository and install the pre-commit hooks(gitleaks, terraform fmt, basic hygiene):
+
 ```bash
-# Download repo
-git clone https://github.com/DePhobos/aws-devops-lab.git
-cd aws-devops-lab
-
-# Enable local checks (gitleaks, terraform fmt, basic hygiene)
 pre-commit install
-pre-commit run --all-files
+```
 
-# Configure AWS credentials (keys stay in ~/.aws, never in the repo)
+## AWS configuration
+
+Configure AWS credentials (keys stay in ~/.aws, never in the repo)
+```bash
 aws configure --profile aws-devops-lab
 aws sts get-caller-identity --profile aws-devops-lab
-
-# Use this profile for the Terraform commands below
 export AWS_PROFILE=aws-devops-lab
 ```
+
+The project runs on the AWS Free plan in `us-east-2` (see [decisions](docs/decisions.md)).
 
 ## Project structure
 
@@ -40,11 +42,9 @@ The two Terraform projects are separate on purpose: the state bucket must outliv
 
 ## Terraform state backend (bootstrap)
 
-Terraform state is stored remotely in S3 with native locking (no DynamoDB). The bucket is created once by the configuration in `bootstrap/`.
+Terraform state is stored remotely in S3 with native locking (no DynamoDB). The bucket is created once by the configuration in `bootstrap/`. The bucket has `prevent_destroy = true`, so `terraform destroy` does not delete it.
 
-### First-time setup (from scratch)
-
-The bucket does not exist yet, so the first run uses local state.
+The bucket does not exist yet on the first run, so it starts with local state:
 
 1. In `bootstrap/versions.tf`, temporarily comment out the `backend "s3"` block.
 2. If the bucket name is taken, change `state_bucket_name` in `bootstrap/variables.tf` and the `bucket` value in the backend block (bucket names are global).
@@ -61,43 +61,71 @@ The bucket does not exist yet, so the first run uses local state.
    ```
 5. Remove the leftover local files: `rm -f terraform.tfstate terraform.tfstate.backup`.
 
-### Already set up
+## Infrastructure (infra)
 
-Run `terraform init` in `bootstrap/` to connect to the existing bucket.
+The lab lives in `infra/` with its own state (`infra/terraform.tfstate` in the same bucket). It creates:
 
-The bucket has `prevent_destroy = true`, so `terraform destroy` does not delete it. To remove it for good, empty it (including old versions) and delete it manually.
-
-## Network (infra)
-
-The lab infrastructure lives in `infra/` with its own state (`infra/terraform.tfstate` in the same bucket). It currently creates a VPC, two public subnets, an Internet Gateway, a route table and a security group with no inbound rules. All of these are free.
+- a VPC with two public subnets, an Internet Gateway and a route table
+- a security group with no inbound rules and egress limited to ports 80 and 443
+- an IAM role and instance profile that let the node register in SSM
+- one EC2 instance (`m7i-flex.large`, Amazon Linux 2023) that installs a pinned k3s version through user-data
 
 ```bash
 cd infra
 terraform init
 terraform plan -out=tfplan
-terraform apply tfplan          # expected: 10 resources added
+terraform apply tfplan
 ```
 
-Applies run from a saved plan, so exactly the reviewed changes are applied. Plan files are never committed.
+Applies run from a saved plan, so exactly the reviewed changes are applied. Plan files are never committed. The node needs two to three minutes after `apply` to finish installing k3s.
 
-### Teardown
+## Accessing the cluster
+
+The Kubernetes API port (6443) is not exposed. `kubectl` reaches it through an SSM port-forward.
+
+k3s writes the cluster's kubeconfig (the address and credentials that `kubectl` needs) to a file on the node. Read it through SSM and save it outside the repository. It already points to `https://127.0.0.1:6443`, the local end of the tunnel:
 
 ```bash
 cd infra
-terraform destroy
+ID=$(terraform output -raw k3s_instance_id)
+CMD_ID=$(aws ssm send-command \
+  --instance-ids "$ID" \
+  --document-name AWS-RunShellScript \
+  --parameters 'commands=["cat /etc/rancher/k3s/k3s.yaml"]' \
+  --query Command.CommandId --output text)
+aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$ID"
+mkdir -p ~/.kube
+aws ssm get-command-invocation \
+  --command-id "$CMD_ID" --instance-id "$ID" \
+  --query StandardOutputContent --output text > ~/.kube/aws-devops-lab.yaml
+chmod 600 ~/.kube/aws-devops-lab.yaml
 ```
 
-This removes the lab resources. The state bucket in `bootstrap/` stays.
+Open the tunnel in a second terminal (it stays in the foreground):
 
-## Cost
+```bash
+cd infra
+export AWS_PROFILE=aws-devops-lab
+aws ssm start-session \
+  --target $(terraform output -raw k3s_instance_id) \
+  --document-name AWS-StartPortForwardingSession \
+  --parameters '{"portNumber":["6443"],"localPortNumber":["6443"]}'
+```
 
-The state backend costs a few cents per month (one small file in S3). The network resources in `infra/` (VPC, subnets, Internet Gateway, route table, security group) are free. Paid resources start with the compute stage (EC2 Spot, public IPv4, EBS volume); a full cost estimate will be added then. Run `terraform destroy` in `infra/` when the lab is not needed.
+Then use the cluster in the first terminal:
+
+```bash
+export KUBECONFIG=~/.kube/aws-devops-lab.yaml
+kubectl get nodes
+```
+
+The kubeconfig changes with every node rebuild, so fetch it again after one.
 
 ## Contributing workflow
 
 - `main` is protected: changes go through pull requests with green CI.
 - Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/).
-- Never commit secrets, keys or Terraform state.
+- Never commit secrets, keys, kubeconfig or Terraform state.
 
 ## Documentation
 

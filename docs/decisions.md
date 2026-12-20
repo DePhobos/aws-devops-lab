@@ -9,7 +9,7 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 
 ## 2. Region us-east-2
 - **Decision:** all resources live in us-east-2 (Ohio).
-- **Why:** low Spot prices and full coverage of the services used here.
+- **Why:** low prices and full coverage of the services used here.
 - **Trade-off:** latency from Europe does not matter for this project.
 
 ## 3. Local hooks plus the same checks in CI
@@ -36,7 +36,6 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** Conventional Commits for commits and PR titles; merge commit or rebase, no squash.
 - **Why:** readable history that shows how the project was built, including fixes.
 - **Trade-off:** history is less compact than with squash.
-
 
 ## 8. Remote state in S3 with native locking
 - **Decision:** Terraform state is stored in an S3 bucket with `use_lockfile = true`; no DynamoDB lock table.
@@ -75,7 +74,7 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 
 ## 15. Two subnets in different availability zones
 - **Decision:** two public subnets in two AZs, derived from the VPC CIDR with `cidrsubnet`; AZ names come from a data source, not hardcoded.
-- **Why:** a Spot instance can be interrupted or unavailable in one AZ, and a second subnet lets it start in another. Subnets are free.
+- **Why:** an instance type can be out of capacity in one AZ, and a second subnet lets the node start in another. Subnets are free.
 - **Trade-off:** only one node runs, so this is capacity flexibility, not high availability.
 
 ## 16. Security group with no inbound rules and a narrow egress
@@ -92,3 +91,53 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** applies run as `terraform plan -out=tfplan` followed by `terraform apply tfplan`; plan files are never committed.
 - **Why:** what gets applied is exactly what was reviewed, and Terraform refuses a stale plan if the state changed in between. CI will use the same flow in stage 3.
 - **Trade-off:** one extra step compared with a plain `apply`.
+
+## 19. k3s on a single EC2 instance instead of EKS
+- **Decision:** Kubernetes runs as single-node k3s on one EC2 instance.
+- **Why:** EKS bills for the managed control plane (about $73 per month at $0.10 per hour) before any node is paid for. k3s is a lightweight, certified Kubernetes distribution; an idle node uses about 1 GB of memory.
+- **Trade-off:** no high availability and no managed upgrades. Losing the node means rebuilding it from Terraform and Git.
+
+## 20. Pinned k3s version
+- **Decision:** the version is set in the `k3s_version` variable (taken from the `stable` channel) and passed to the installer.
+- **Why:** "latest" would give a different cluster after every rebuild; a pinned version makes rebuilds reproducible.
+- **Trade-off:** upgrades are manual: change the variable and the node is replaced.
+
+## 21. On-demand instance instead of Spot
+- **Decision:** the node runs on-demand. Spot stays available behind the `use_spot` variable (default `false`).
+- **Why:** the AWS Free plan denies Spot through a service control policy. Checked with `aws ec2 run-instances --dry-run`: an on-demand `m7i-flex.large` request was allowed, the same request with Spot was denied. On-demand is paid from credits (about $0.10 per hour, a few dollars for the working sessions of this project) and needs no interruption handling.
+- **Trade-off:** roughly twice the hourly price of Spot (observed Spot price $0.043 to $0.055 per hour). `use_spot = true` works on a Paid plan. This deviates from the original plan and is recorded on purpose.
+
+## 22. Instance type m7i-flex.large on x86_64
+- **Decision:** `m7i-flex.large` (2 vCPU, 8 GB), x86_64 rather than Graviton (ARM).
+- **Why:** AWS documents that Free plan accounts can launch only free-plan-eligible instance types; the list comes from `aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true`. Of the eligible types with enough memory, this one leaves the most room: an idle k3s uses about 1 GB, and ArgoCD, Prometheus, Grafana and Loki are still to come. x86_64 avoids multi-arch image concerns.
+- **Trade-off:** more expensive than smaller types. The type can be changed through `instance_type`.
+
+## 23. Access through SSM Session Manager, no SSH
+- **Decision:** port 22 stays closed; the instance role uses the AWS-managed `AmazonSSMManagedInstanceCore` policy.
+- **Why:** the SSM agent opens the outbound connection, so no inbound port and no SSH keys are needed, and every session is tied to an IAM identity. The managed policy covers exactly what the agent needs and is maintained by AWS.
+- **Trade-off:** needs the AWS CLI and the Session Manager plugin on the laptop. Other permissions (for example pulling from ECR) are added later as separate policies.
+
+## 24. Kubernetes API through an SSM port-forward
+- **Decision:** port 6443 is not exposed. `kubectl` connects through an SSM port-forward to `localhost:6443`. The kubeconfig is fetched with SSM `send-command` and stored in `~/.kube/`, never in the repository.
+- **Why:** an exposed API is a common way to compromise a cluster; the tunnel keeps it closed. The kubeconfig contains a client certificate and key, which is full admin access. A new cluster generates new keys, so the file is fetched again after every rebuild. The k3s certificate is already valid for `127.0.0.1`.
+- **Trade-off:** the tunnel must be opened before `kubectl` works, and these steps are documented in the README.
+
+## 25. IMDSv2 only, hop limit 1
+- **Decision:** `http_tokens = "required"` and `http_put_response_hop_limit = 1`.
+- **Why:** the metadata service hands out temporary credentials of the node role. Version 2 requires a session token, which blocks simple SSRF attacks. With hop limit 1, packets from pods (one network hop further) cannot reach it, so a pod cannot borrow the node role.
+- **Trade-off:** a pod that needs AWS access must get its own credentials; none is planned.
+
+## 26. Traefik and ServiceLB disabled
+- **Decision:** k3s is installed with `--disable traefik --disable servicelb`. The `local-path` storage class and metrics-server stay.
+- **Why:** there is no domain and access is through port-forward, so the built-in ingress controller and load balancer would only use memory. `local-path` is needed for Prometheus and Loki volumes.
+- **Trade-off:** an ingress controller has to be added if the lab ever gets a domain.
+
+## 27. The instance is replaced when user-data changes
+- **Decision:** `user_data_replace_on_change = true`.
+- **Why:** user-data runs only on the first boot, so changing it on a running instance would do nothing. Replacing the node keeps the code and the running node in sync and makes a clean cluster one command: `terraform apply -replace=aws_instance.k3s`.
+- **Trade-off:** data on the node disk (metrics, logs, local-path volumes) is lost on every replacement.
+
+## 28. AMI resolved through a public SSM parameter
+- **Decision:** the Amazon Linux 2023 image ID is read from `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64` instead of being hardcoded.
+- **Why:** AMI IDs differ per region and go stale; AWS publishes the current one under a stable name. Amazon Linux 2023 has the SSM agent preinstalled.
+- **Trade-off:** when AWS publishes a new image, the next plan wants to replace the node. If that gets in the way, `lifecycle { ignore_changes = [ami] }` pins the image.
