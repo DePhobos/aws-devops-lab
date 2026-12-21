@@ -56,10 +56,12 @@ jobs:
         run: |
           {
             echo '### Terraform plan'
-            echo '```text'
+            echo '```diff'
             terraform show -no-color tfplan | sed -E \
               -e "s/$ACCOUNT_ID/************/g" \
               -e 's/((public|private)_(ip|dns) +(= )?)"[^"]*"/\1"***"/g' \
+              -e 's/^( +)(-\/\+|\+\/-|[-+~]) /\2\1 /' \
+              -e 's/^~/!/' \
               | head -c 60000
             echo '```'
           } > plan.md
