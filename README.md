@@ -123,6 +123,19 @@ kubectl get nodes
 
 The kubeconfig changes with every node rebuild, so fetch it again after one.
 
+## CI/CD for infrastructure
+
+The `Terraform` workflow runs when `infra/` or the workflow itself changes:
+
+- on a pull request it posts the plan as a comment;
+- after merge it plans again and waits for approval in the `production` environment, then applies that saved plan.
+
+AWS access uses OIDC, so no AWS keys are stored in GitHub. To set it up in a fork:
+
+1. Apply `bootstrap/` (see above).
+2. Add repository secrets `AWS_ACCOUNT_ID` and `PLAN_PASSPHRASE` (`openssl rand -hex 32`).
+3. Create the `production` environment with a required reviewer, limited to the `main` branch.
+
 ## Contributing workflow
 
 - `main` is protected: changes go through pull requests with green CI.

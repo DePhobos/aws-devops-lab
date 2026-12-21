@@ -1,0 +1,139 @@
+name: Terraform
+
+env:
+  AWS_REGION: us-east-2
+  TF_VERSION: 1.17.3
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/aws-devops-lab-github-plan
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - run: terraform init -input=false
+
+      - run: terraform plan -input=false -lock-timeout=5m -out=tfplan > /dev/null
+
+      - name: Render the plan
+        env:
+          ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          # on pull requests github.sha is a temporary merge commit
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          terraform show -no-color tfplan | sed -E \
+            -e "s/$ACCOUNT_ID/************/g" \
+            -e 's/((public|private)_(ip|dns) +(= )?)"[^"]*"/\1"***"/g' \
+            -e 's/^( +)(-\/\+|\+\/-|[-+~]) /\2\1 /' \
+            -e 's/^~/!/' \
+            > plan.txt
+          SUMMARY=$(grep -E '^(Plan:|No changes)' plan.txt || echo 'No resource changes')
+          {
+            echo '### Terraform plan'
+            echo "**$SUMMARY**"
+            echo
+            echo "Commit: [\`${COMMIT_SHA:0:7}\`]($REPO_URL/commit/$COMMIT_SHA) · [workflow run]($REPO_URL/actions/runs/$RUN_ID)"
+            echo
+            echo '<details><summary>Show full plan</summary>'
+            echo
+            echo '```diff'
+            head -c 60000 plan.txt
+            echo '```'
+            echo '</details>'
+          } > plan.md
+          cat plan.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment the plan on the PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR_NUMBER" --body-file plan.md --edit-last --create-if-none
+
+      - name: Encrypt the plan
+        if: github.event_name == 'push'
+        env:
+          PLAN_PASSPHRASE: ${{ secrets.PLAN_PASSPHRASE }}
+        run: openssl enc -aes-256-cbc -pbkdf2 -in tfplan -out tfplan.enc -pass env:PLAN_PASSPHRASE
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: tfplan
+          path: infra/tfplan.enc
+          retention-days: 1
+
+  apply:
+    if: github.event_name == 'push'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/aws-devops-lab-github-apply
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: tfplan
+          path: infra
+
+      - name: Decrypt the plan
+        env:
+          PLAN_PASSPHRASE: ${{ secrets.PLAN_PASSPHRASE }}
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -in tfplan.enc -out tfplan -pass env:PLAN_PASSPHRASE
+
+      - run: terraform init -input=false
+
+      - run: terraform apply -input=false -lock-timeout=5m tfplan
