@@ -156,3 +156,8 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** the apply job runs in the `production` environment with a required reviewer and is limited to `main`.
 - **Why:** the lab is destroyed between sessions, so a merge must not silently create paid resources again.
 - **Trade-off:** one extra click for every apply.
+
+## 32. The saved plan is passed between jobs as an encrypted artifact
+- **Decision:** the plan job encrypts `tfplan` with a passphrase from repository secrets and uploads it with one day retention; the apply job decrypts and applies it. The readable plan is published with the account ID and IP addresses masked.
+- **Why:** the apply must match the plan that was approved, and artifacts and logs of a public repository are visible to others.
+- **Trade-off:** one more secret to manage (not a cloud credential). Masking covers known fields only, so secrets must never be put into Terraform values.
