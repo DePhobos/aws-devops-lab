@@ -141,3 +141,18 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** the Amazon Linux 2023 image ID is read from `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64` instead of being hardcoded.
 - **Why:** AMI IDs differ per region and go stale; AWS publishes the current one under a stable name. Amazon Linux 2023 has the SSM agent preinstalled.
 - **Trade-off:** when AWS publishes a new image, the next plan wants to replace the node. If that gets in the way, `lifecycle { ignore_changes = [ami] }` pins the image.
+
+## 29. GitHub Actions authenticates to AWS with OIDC
+- **Decision:** workflows get short-lived credentials through GitHub's OIDC provider; no AWS keys are stored in GitHub. The trust conditions use the immutable subject format with owner and repository IDs.
+- **Why:** there is no long-lived secret to leak or rotate, and only this repository can assume the roles.
+- **Trade-off:** more setup than pasting a key into repository secrets.
+
+## 30. Separate plan and apply roles
+- **Decision:** the plan role is read-only (plus the state lock) and trusts pull requests and `main`. The apply role trusts only the `production` environment. It has `PowerUserAccess` and IAM rights limited to the node role and instance profile.
+- **Why:** code in a pull request must not be able to change infrastructure, and the apply role must not be able to grant itself administrator access.
+- **Trade-off:** `PowerUserAccess` is broader than strictly needed. New IAM resources require a change in `bootstrap/`, applied from a laptop.
+
+## 31. Manual approval before apply
+- **Decision:** the apply job runs in the `production` environment with a required reviewer and is limited to `main`.
+- **Why:** the lab is destroyed between sessions, so a merge must not silently create paid resources again.
+- **Trade-off:** one extra click for every apply.

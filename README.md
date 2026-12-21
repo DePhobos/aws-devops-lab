@@ -61,6 +61,8 @@ The bucket does not exist yet on the first run, so it starts with local state:
    ```
 5. Remove the leftover local files: `rm -f terraform.tfstate terraform.tfstate.backup`.
 
+`bootstrap/` also creates the GitHub OIDC provider and the IAM roles used by CI.
+
 ## Infrastructure (infra)
 
 The lab lives in `infra/` with its own state (`infra/terraform.tfstate` in the same bucket). It creates:
