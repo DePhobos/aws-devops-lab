@@ -53,17 +53,30 @@ jobs:
       - name: Render the plan
         env:
           ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          # on pull requests github.sha is a temporary merge commit
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
+          terraform show -no-color tfplan | sed -E \
+            -e "s/$ACCOUNT_ID/************/g" \
+            -e 's/((public|private)_(ip|dns) +(= )?)"[^"]*"/\1"***"/g' \
+            -e 's/^( +)(-\/\+|\+\/-|[-+~]) /\2\1 /' \
+            -e 's/^~/!/' \
+            > plan.txt
+          SUMMARY=$(grep -E '^(Plan:|No changes)' plan.txt || echo 'No resource changes')
           {
             echo '### Terraform plan'
+            echo "**$SUMMARY**"
+            echo
+            echo "Commit: [\`${COMMIT_SHA:0:7}\`]($REPO_URL/commit/$COMMIT_SHA) · [workflow run]($REPO_URL/actions/runs/$RUN_ID)"
+            echo
+            echo '<details><summary>Show full plan</summary>'
+            echo
             echo '```diff'
-            terraform show -no-color tfplan | sed -E \
-              -e "s/$ACCOUNT_ID/************/g" \
-              -e 's/((public|private)_(ip|dns) +(= )?)"[^"]*"/\1"***"/g' \
-              -e 's/^( +)(-\/\+|\+\/-|[-+~]) /\2\1 /' \
-              -e 's/^~/!/' \
-              | head -c 60000
+            head -c 60000 plan.txt
             echo '```'
+            echo '</details>'
           } > plan.md
           cat plan.md >> "$GITHUB_STEP_SUMMARY"
 
