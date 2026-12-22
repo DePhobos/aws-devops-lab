@@ -161,3 +161,18 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** the plan job encrypts `tfplan` with a passphrase from repository secrets and uploads it with one day retention; the apply job decrypts and applies it. The readable plan is published with the account ID and IP addresses masked.
 - **Why:** the apply must match the plan that was approved, and artifacts and logs of a public repository are visible to others.
 - **Trade-off:** one more secret to manage (not a cloud credential). Masking covers known fields only, so secrets must never be put into Terraform values.
+
+## 33. The ECR repository lives in `bootstrap/`
+- **Decision:** the repository is managed by the long-lived `bootstrap/` project, with immutable tags and only the last 5 images kept.
+- **Why:** `infra/` is destroyed between sessions, and images must survive that.
+- **Trade-off:** changes are applied manually, and rollback is limited to the images still stored.
+
+## 34. A separate role for pushing images
+- **Decision:** image push uses its own OIDC role that only workflows on `main` can assume and that can write to one repository.
+- **Why:** the build pipeline does not need Terraform permissions.
+- **Trade-off:** one more IAM role to maintain.
+
+## 35. The node pulls images with an AWS managed policy
+- **Decision:** the node role gets `AmazonEC2ContainerRegistryPullOnly`, and the apply role may attach only this policy and the SSM one.
+- **Why:** a narrower inline policy would require `iam:PutRolePolicy` in CI, which would let it grant the node any permission.
+- **Trade-off:** the node can pull from every repository in the account.

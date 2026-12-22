@@ -124,14 +124,14 @@ data "aws_iam_policy_document" "apply_extra" {
   }
 
   statement {
-    sid       = "AttachOnlySsmPolicy"
+    sid       = "AttachNodePolicies"
     actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
     resources = [local.node_role_arn]
 
     condition {
       test     = "ArnEquals"
       variable = "iam:PolicyARN"
-      values   = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      values   = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly"]
     }
   }
 
