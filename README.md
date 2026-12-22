@@ -61,7 +61,7 @@ The bucket does not exist yet on the first run, so it starts with local state:
    ```
 5. Remove the leftover local files: `rm -f terraform.tfstate terraform.tfstate.backup`.
 
-`bootstrap/` also creates the GitHub OIDC provider and the IAM roles used by CI.
+`bootstrap/` also creates the GitHub OIDC provider, the IAM roles used by CI, and the ECR repository for application images (immutable tags, last 5 images kept). The image push role can be assumed only by workflows on `main`.
 
 ## Infrastructure (infra)
 
