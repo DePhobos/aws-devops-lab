@@ -6,3 +6,7 @@ output "state_bucket_name" {
 output "ecr_repository_url" {
   value = aws_ecr_repository.podinfo.repository_url
 }
+
+output "github_push_role_arn" {
+  value = aws_iam_role.github_push.arn
+}
