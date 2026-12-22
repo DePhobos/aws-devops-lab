@@ -26,3 +26,9 @@ resource "aws_iam_instance_profile" "k3s_node" {
   name = "aws-devops-lab-k3s-node"
   role = aws_iam_role.k3s_node.name
 }
+
+# Lets the node pull images from ECR (read-only)
+resource "aws_iam_role_policy_attachment" "ecr_pull" {
+  role       = aws_iam_role.k3s_node.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly"
+}
