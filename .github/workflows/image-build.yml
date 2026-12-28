@@ -1,0 +1,35 @@
+name: image-build
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t podinfo:ci app
+
+      - name: Smoke test
+        run: |
+          expected=$(sed -n 's/^ARG PODINFO_COMMIT=//p' app/Dockerfile)
+          docker run -d --name podinfo -p 9898:9898 podinfo:ci
+          actual=$(curl -fsS --retry 10 --retry-delay 1 --retry-all-errors \
+            http://localhost:9898/version | jq -r .commit)
+          echo "expected=$expected actual=$actual"
+          test "$actual" = "$expected"
+
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: podinfo:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
