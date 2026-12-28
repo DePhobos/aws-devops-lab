@@ -176,3 +176,18 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** the node role gets `AmazonEC2ContainerRegistryPullOnly`, and the apply role may attach only this policy and the SSM one.
 - **Why:** a narrower inline policy would require `iam:PutRolePolicy` in CI, which would let it grant the node any permission.
 - **Trade-off:** the node can pull from every repository in the account.
+
+## 36. podinfo is built from source
+- **Decision:** a multi-stage Dockerfile builds podinfo from a pinned release commit.
+- **Why:** it keeps control over the runtime image and allows patching dependencies.
+- **Trade-off:** version updates are manual and the image differs slightly from the official one.
+
+## 37. Trivy blocks on fixable HIGH and CRITICAL findings
+- **Decision:** the scan fails on HIGH and CRITICAL vulnerabilities that have a fix.
+- **Why:** unfixed findings cannot be acted on and would block every merge.
+- **Trade-off:** unfixed and lower severity issues are not reported.
+
+## 38. Pinned base images, upgraded packages
+- **Decision:** base images are pinned by digest, Alpine packages are upgraded at build time, and `golang.org/x/net` is bumped to a fixed version.
+- **Why:** the first scan found 14 HIGH vulnerabilities with available fixes.
+- **Trade-off:** builds are not fully reproducible.

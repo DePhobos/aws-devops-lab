@@ -36,6 +36,7 @@ The project runs on the AWS Free plan in `us-east-2` (see [decisions](docs/decis
 bootstrap/   # state bucket: created once, never destroyed
 infra/       # lab infrastructure: can be destroyed and recreated
 docs/        # decisions and, later, architecture and results
+app/         # contains a multi-stage Dockerfile that builds podinfo from source.
 ```
 
 The two Terraform projects are separate on purpose: the state bucket must outlive the lab (see [decisions](docs/decisions.md)).
