@@ -2,6 +2,11 @@ name: image-build
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - .github/workflows/image-build.yml
 
 permissions:
   contents: read
@@ -9,6 +14,12 @@ permissions:
 jobs:
   build-and-scan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC login to AWS
+    env:
+      AWS_REGION: us-east-2
+      REPOSITORY: aws-devops-lab/podinfo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,3 +44,31 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+
+      - name: Configure AWS credentials
+        if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_PUSH_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Push to ECR
+        if: github.event_name == 'push'
+        run: |
+          version=$(sed -n 's/^ARG PODINFO_VERSION=//p' app/Dockerfile)
+          tag="$version-${GITHUB_SHA::7}"
+          account=$(aws sts get-caller-identity --query Account --output text)
+          registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+          # Tags are immutable, so a re-run must not push the same tag again
+          if aws ecr describe-images --repository-name "$REPOSITORY" \
+              --image-ids imageTag="$tag" >/dev/null 2>&1; then
+            echo "Tag $tag already exists, skipping push"
+            exit 0
+          fi
+
+          aws ecr get-login-password | docker login -u AWS --password-stdin "$registry"
+          docker tag podinfo:ci "$registry/$REPOSITORY:$tag"
+          docker push "$registry/$REPOSITORY:$tag"
+          echo "Pushed $REPOSITORY:$tag"
