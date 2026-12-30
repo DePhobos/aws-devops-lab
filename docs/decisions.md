@@ -191,3 +191,13 @@ Key decisions with reasons and trade-offs. Newest at the bottom.
 - **Decision:** base images are pinned by digest, Alpine packages are upgraded at build time, and `golang.org/x/net` is bumped to a fixed version.
 - **Why:** the first scan found 14 HIGH vulnerabilities with available fixes.
 - **Trade-off:** builds are not fully reproducible.
+
+## 39. The image tag is updated through a pull request
+- **Decision:** after a push to ECR the pipeline opens a pull request that changes only the tag in `deploy/podinfo/`.
+- **Why:** ArgoCD reads Git, and `main` does not accept direct pushes.
+- **Trade-off:** one extra merge for every new image, and checks on that pull request need manual approval.
+
+## 40. The full registry address is stored in the manifest
+- **Decision:** the manifest contains the ECR address including the AWS account ID.
+- **Why:** no manual step is needed when the cluster is rebuilt.
+- **Trade-off:** the account ID is public. It is not a credential, but it was masked in CI logs before.
