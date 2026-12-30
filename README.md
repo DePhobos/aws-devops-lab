@@ -150,7 +150,6 @@ Required repository setup:
 
 1. Add the repository secret `AWS_PUSH_ROLE_ARN` (`terraform -chdir=bootstrap output -raw github_push_role_arn`).
 2. Enable "Allow GitHub Actions to create and approve pull requests" in the Actions settings.
-3. Replace the registry address in `deploy/podinfo/kustomization.yaml`.
 
 ## Contributing workflow
 
