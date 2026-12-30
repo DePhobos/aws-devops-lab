@@ -5,4 +5,4 @@ resources:
 images:
   - name: podinfo
     newName: 363647120072.dkr.ecr.us-east-2.amazonaws.com/aws-devops-lab/podinfo
-    newTag: 7.0.0-946c2ec
+    newTag: 7.0.0-fc5f5bb
