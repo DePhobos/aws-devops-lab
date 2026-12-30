@@ -33,10 +33,11 @@ The project runs on the AWS Free plan in `us-east-2` (see [decisions](docs/decis
 ## Project structure
 
 ```text
-bootstrap/   # state bucket: created once, never destroyed
+app/         # Dockerfile that builds podinfo from source
+bootstrap/   # state bucket, CI roles, ECR: created once, never destroyed
+deploy/      # Kubernetes manifests of the application
 infra/       # lab infrastructure: can be destroyed and recreated
 docs/        # decisions and, later, architecture and results
-app/         # contains a multi-stage Dockerfile that builds podinfo from source.
 ```
 
 The two Terraform projects are separate on purpose: the state bucket must outlive the lab (see [decisions](docs/decisions.md)).
@@ -131,11 +132,24 @@ The `Terraform` workflow runs when `infra/` or the workflow itself changes:
 - on a pull request it posts the plan as a comment;
 - after merge it plans again and waits for approval in the `production` environment, then applies that saved plan.
 
-AWS access uses OIDC, so no AWS keys are stored in GitHub. To set it up in a fork:
+AWS access uses OIDC, so no AWS keys are stored in GitHub. Required repository setup:
 
 1. Apply `bootstrap/` (see above).
 2. Add repository secrets `AWS_ACCOUNT_ID` and `PLAN_PASSPHRASE` (`openssl rand -hex 32`).
 3. Create the `production` environment with a required reviewer, limited to the `main` branch.
+
+## Application image
+
+`app/Dockerfile` builds [podinfo](https://github.com/stefanprodan/podinfo) from a pinned release commit. The `image-build` workflow:
+
+- on a pull request builds the image, runs a smoke test and scans it with Trivy;
+- after a merge to `main` that changes the app or the workflow, also pushes the image to ECR with the tag `<podinfo version>-<commit sha>`;
+- then opens a pull request with the new tag in `deploy/podinfo/`.
+
+Required repository setup:
+
+1. Add the repository secret `AWS_PUSH_ROLE_ARN` (`terraform -chdir=bootstrap output -raw github_push_role_arn`).
+2. Enable "Allow GitHub Actions to create and approve pull requests" in the Actions settings.
 
 ## Contributing workflow
 
