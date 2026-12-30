@@ -17,6 +17,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC login to AWS
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
     env:
       AWS_REGION: us-east-2
       REPOSITORY: aws-devops-lab/podinfo
@@ -54,10 +56,12 @@ jobs:
           mask-aws-account-id: true
 
       - name: Push to ECR
+        id: push
         if: github.event_name == 'push'
         run: |
           version=$(sed -n 's/^ARG PODINFO_VERSION=//p' app/Dockerfile)
           tag="$version-${GITHUB_SHA::7}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           account=$(aws sts get-caller-identity --query Account --output text)
           registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
 
@@ -72,3 +76,34 @@ jobs:
           docker tag podinfo:ci "$registry/$REPOSITORY:$tag"
           docker push "$registry/$REPOSITORY:$tag"
           echo "Pushed $REPOSITORY:$tag"
+
+  update-manifest:
+    needs: build-and-scan
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open a pull request with the new tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-and-scan.outputs.tag }}
+        run: |
+          sed -i "s|newTag: .*|newTag: $TAG|" deploy/podinfo/kustomization.yaml
+          if git diff --quiet; then
+            echo "Manifest already uses $TAG"
+            exit 0
+          fi
+
+          branch="image/podinfo-$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "chore: update podinfo image to $TAG"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore: update podinfo image to $TAG" \
+            --body "New image published to ECR. Merge to deploy it."
